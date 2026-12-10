@@ -1,0 +1,20 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: unit tests
+        run: python3 -m unittest discover -s tests -v
+
+      - name: osmo-trx patch mentions TACHYON
+        run: |
+          patch=patches/osmo-trx/0001-uhd-soapytachyon.patch
+          test -f "$patch"
+          grep -F TACHYON "$patch"

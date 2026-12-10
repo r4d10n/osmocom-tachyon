@@ -1,0 +1,7 @@
+src/
+prefix/
+*.o
+logs/
+run/
+__pycache__/
+.cache/

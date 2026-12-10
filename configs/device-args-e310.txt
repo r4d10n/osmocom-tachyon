@@ -1,0 +1,1 @@
+type=soapy,driver=tachyon_eth,hostname=192.168.8.10,control=none,session=external,header_mode=raw_eth,iface=enp2s0,data_port=50000,format=cs12,time_units=ticks,timestamp_every=400,rate=1083333,tx_time=timed,tx_pace=1,tx_pace_rt=80,tx_pace_cpu=15,profile=lowlatency,tx_late=send,tx_late_margin_us=2000,tx_scale=1.0,num_channels=1,eob_deactivate=0,synth_burst_ack=1

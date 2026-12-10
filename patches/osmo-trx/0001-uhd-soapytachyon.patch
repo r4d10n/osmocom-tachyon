@@ -1,0 +1,163 @@
+--- a/Transceiver52M/device/uhd/UHDDevice.h
++++ b/Transceiver52M/device/uhd/UHDDevice.h
+@@ -55,6 +55,7 @@
+ 	X3XX,
+ 	UMTRX,
+ 	LIMESDR,
++	TACHYON,
+ };
+ 
+ struct dev_band_desc {
+--- a/Transceiver52M/device/uhd/UHDDevice.cpp
++++ b/Transceiver52M/device/uhd/UHDDevice.cpp
+@@ -24,6 +24,7 @@
+  */
+ 
+ #include <map>
++#include <cmath>
+ #include "radioDevice.h"
+ #include "UHDDevice.h"
+ #include "Threads.h"
+@@ -114,6 +115,7 @@
+ 	{ std::make_tuple(UMTRX, 4, 1), { 2, 0.0,  GSMRATE, 7.3846e-5,  "UmTRX 4/1 Tx/Rx SPS"} },
+ 	{ std::make_tuple(UMTRX, 4, 4), { 2, 0.0,  GSMRATE, 5.1503e-5,  "UmTRX 4 SPS"        } },
+ 	{ std::make_tuple(LIMESDR, 4, 4), { 1, GSMRATE*32, GSMRATE, 8.9e-5, "LimeSDR 4 SPS"  } },
++	{ std::make_tuple(TACHYON, 4, 4), { 1, 0.0, GSMRATE, 8.9e-5, "Tachyon/Soapy 4 SPS" } },
+ 	{ std::make_tuple(B2XX_MCBTS, 4, 4), { 1, 51.2e6, MCBTS_SPACING*4, B2XX_TIMING_MCBTS, "B200/B210 4 SPS Multi-ARFCN" } },
+ };
+ 
+@@ -126,6 +128,11 @@
+ 	{ std::make_tuple(B210, GSM_BAND_900),	{ 89.75, 13.3, -7.5  } },
+ 	{ std::make_tuple(B210, GSM_BAND_1800),	{ 89.75, 7.5,  -11.0 } },
+ 	{ std::make_tuple(B210, GSM_BAND_1900),	{ 89.75, 7.7,  -11.0 } },
++	/* nom_out_tx_power and rxgain2rssioffset are uncalibrated on the E310; present so update_band_from_freq succeeds. */
++	{ std::make_tuple(TACHYON, GSM_BAND_850),	{ 89.75, 13.3, -7.5  } },
++	{ std::make_tuple(TACHYON, GSM_BAND_900),	{ 89.75, 13.3, -7.5  } },
++	{ std::make_tuple(TACHYON, GSM_BAND_1800),	{ 89.75, 7.5,  -11.0 } },
++	{ std::make_tuple(TACHYON, GSM_BAND_1900),	{ 89.75, 7.7,  -11.0 } },
+ };
+ 
+ void *async_event_loop(uhd_device *dev)
+@@ -272,19 +279,54 @@
+ 
+ void uhd_device::set_rates()
+ {
++	/* AD9361 has one sample clock. A missing map entry throws; say why first. */
++	if (dev_type == TACHYON && (tx_sps != rx_sps || tx_sps != 4)) {
++		LOGC(DDEV, ALERT) << "Tachyon AD9361 needs tx-sps 4 and rx-sps 4";
++		throw std::invalid_argument("Tachyon AD9361 needs tx-sps 4 and rx-sps 4");
++	}
++
+ 	dev_desc desc = dev_param_map.at(dev_key(dev_type, tx_sps, rx_sps));
+ 	if (desc.mcr != 0.0)
+ 		usrp_dev->set_master_clock_rate(desc.mcr);
+ 
+-	tx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * tx_sps : desc.rate;
+-	rx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * rx_sps : desc.rate;
++	if (dev_type == TACHYON) {
++		const double req_rate = static_cast<double>(std::llround(desc.rate * tx_sps));
++		usrp_dev->set_tx_rate(req_rate);
++		usrp_dev->set_rx_rate(req_rate);
++		tx_rate = usrp_dev->get_tx_rate();
++		rx_rate = usrp_dev->get_rx_rate();
++		LOGC(DDEV, INFO) << "Tachyon rate requested " << req_rate
++				 << " Hz, actual TX " << tx_rate
++				 << " Hz, RX " << rx_rate << " Hz";
++	} else {
++		tx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * tx_sps : desc.rate;
++		rx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * rx_sps : desc.rate;
+ 
+-	usrp_dev->set_tx_rate(tx_rate);
+-	usrp_dev->set_rx_rate(rx_rate);
+-	tx_rate = usrp_dev->get_tx_rate();
+-	rx_rate = usrp_dev->get_rx_rate();
++		usrp_dev->set_tx_rate(tx_rate);
++		usrp_dev->set_rx_rate(rx_rate);
++		tx_rate = usrp_dev->get_tx_rate();
++		rx_rate = usrp_dev->get_rx_rate();
++	}
++
++	double offset = desc.offset;
++	if (dev_type == TACHYON && cfg->dev_args && cfg->dev_args[0] != '\0') {
++		uhd::device_addr_t args(cfg->dev_args);
++		if (args.has_key("tachyon_timing_offset")) {
++			const std::string val = args.get("tachyon_timing_offset");
++			try {
++				size_t idx = 0;
++				const double parsed = std::stod(val, &idx);
++				if (idx != val.size() || !std::isfinite(parsed) || parsed < 0.0)
++					LOGC(DDEV, NOTICE) << "Ignoring invalid tachyon_timing_offset '" << val << "'";
++				else
++					offset = parsed;
++			} catch (const std::exception &) {
++				LOGC(DDEV, NOTICE) << "Ignoring invalid tachyon_timing_offset '" << val << "'";
++			}
++		}
++	}
+ 
+-	ts_offset = static_cast<TIMESTAMP>(desc.offset * rx_rate);
++	ts_offset = static_cast<TIMESTAMP>(offset * rx_rate);
+ 	LOGC(DDEV, INFO) << "Rates configured for " << desc.desc_str;
+ }
+ 
+@@ -411,13 +453,18 @@
+ 		{ "B210",     { B210,    TX_WINDOW_USRP1 } },
+ 		{ "E100",     { E1XX,    TX_WINDOW_FIXED } },
+ 		{ "E110",     { E1XX,    TX_WINDOW_FIXED } },
++		/* std::map order visits "ANTSDR E310" before "E310". */
++		{ "ANTSDR E310", { TACHYON, TX_WINDOW_FIXED } },
+ 		{ "E310",     { E3XX,    TX_WINDOW_FIXED } },
+ 		{ "E3XX",     { E3XX,    TX_WINDOW_FIXED } },
+ 		{ "X300",     { X3XX,    TX_WINDOW_FIXED } },
+ 		{ "X310",     { X3XX,    TX_WINDOW_FIXED } },
+ 		{ "USRP2",    { USRP2,   TX_WINDOW_FIXED } },
+ 		{ "UmTRX",    { UMTRX,   TX_WINDOW_FIXED } },
++		{ "Fusby",    { TACHYON, TX_WINDOW_FIXED } },
+ 		{ "LimeSDR",  { LIMESDR, TX_WINDOW_FIXED } },
++		{ "tachyon_eth", { TACHYON, TX_WINDOW_FIXED } },
++		{ "tachyon_usb", { TACHYON, TX_WINDOW_FIXED } },
+ 	};
+ 
+ 	// Compare UHD motherboard and device strings */
+@@ -464,7 +511,9 @@
+ 		dev_type = B2XX_MCBTS;
+ 	}
+ 
+-	if (chans > dev_param_map.at(dev_key(dev_type, tx_sps, rx_sps)).channels)
++	/* Bad Tachyon SPS is not in the map; set_rates() logs and throws. */
++	if (!(dev_type == TACHYON && (tx_sps != rx_sps || tx_sps != 4)) &&
++		chans > dev_param_map.at(dev_key(dev_type, tx_sps, rx_sps)).channels)
+ 		throw std::invalid_argument("Device does not support number of requested channels");
+ 
+ 	std::string subdev_string;
+@@ -614,6 +663,22 @@
+ 	tx_stream = usrp_dev->get_tx_stream(stream_args);
+ 	rx_stream = usrp_dev->get_rx_stream(stream_args);
+ 
++	/* After streamers exist. control=none on the E310 may no-op or throw. */
++	if (dev_type == TACHYON) {
++		for (size_t i = 0; i < chans; i++) {
++			try {
++				usrp_dev->set_tx_bandwidth(1.4e6, i);
++			} catch (const std::exception &e) {
++				LOGC(DDEV, NOTICE) << "Tachyon set_tx_bandwidth failed: " << e.what();
++			}
++			try {
++				usrp_dev->set_rx_bandwidth(1.4e6, i);
++			} catch (const std::exception &e) {
++				LOGC(DDEV, NOTICE) << "Tachyon set_rx_bandwidth failed: " << e.what();
++			}
++		}
++	}
++
+ 	/* Number of samples per over-the-wire packet */
+ 	tx_spp = tx_stream->get_max_num_samps();
+ 	rx_spp = rx_stream->get_max_num_samps();
+@@ -674,6 +739,7 @@
+ 	case E1XX:
+ 	case E3XX:
+ 	case LIMESDR:
++	case TACHYON:
+ 	default:
+ 		break;
+ 	}
