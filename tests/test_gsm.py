@@ -7,7 +7,11 @@ from tests.gsm import (
     GSM_SYMBOL_RATE_NUM,
     assert_tachyon_args,
     dcs1800,
+    DEVICE_RATE_HZ,
+    RESAMPLE_DEN,
+    RESAMPLE_NUM,
     device_args_rate,
+    device_rate_hz,
     gsm_symbol_rate,
     sample_rate_hz,
     same_clock,
@@ -16,7 +20,7 @@ from tests.gsm import (
 ROOT = Path("/opt1/exp/ant/osmocom-tachyon")
 
 _GOOD_ARGS = (
-    "type=soapy,driver=tachyon_eth,rate=1083333,tx_time=timed,tx_scale=1.0,"
+    "type=soapy,driver=tachyon_eth,rate=3250000,tx_time=timed,tx_scale=1.0,"
     "format=cs12,time_units=ticks,eob_deactivate=0,synth_burst_ack=1"
 )
 
@@ -52,6 +56,15 @@ class GsmTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 dcs1800(arfcn)
 
+    def test_device_rate_is_exact_triple_of_gsm_4sps(self):
+        gsm4 = 4 * Fraction(GSM_SYMBOL_RATE_NUM, GSM_SYMBOL_RATE_DEN)
+        self.assertEqual(device_rate_hz(), DEVICE_RATE_HZ)
+        self.assertEqual(DEVICE_RATE_HZ, 3250000)
+        self.assertEqual(RESAMPLE_NUM, 3)
+        self.assertEqual(RESAMPLE_DEN, 1)
+        self.assertEqual(Fraction(DEVICE_RATE_HZ) / RESAMPLE_NUM, gsm4)
+        self.assertGreater(DEVICE_RATE_HZ, 2083334)
+
     def test_sample_rate_fractional_error(self):
         ideal = 4 * Fraction(GSM_SYMBOL_RATE_NUM, GSM_SYMBOL_RATE_DEN)
         actual = 1083333
@@ -69,7 +82,7 @@ class GsmTests(unittest.TestCase):
         self.assertFalse(same_clock(2, 2))
 
     def test_device_args_rate(self):
-        self.assertEqual(device_args_rate(_GOOD_ARGS), 1083333)
+        self.assertEqual(device_args_rate(_GOOD_ARGS), 3250000)
         self.assertEqual(device_args_rate("foo=1, rate=270833"), 270833)
         self.assertIsNone(device_args_rate("type=soapy,format=cs12"))
         self.assertIsNone(device_args_rate(""))
@@ -78,13 +91,13 @@ class GsmTests(unittest.TestCase):
     def test_assert_tachyon_args_contract(self):
         assert_tachyon_args(_GOOD_ARGS)
         bad = (
-            _GOOD_ARGS.replace("rate=1083333", "rate=270833"),
+            _GOOD_ARGS.replace("rate=3250000", "rate=270833"),
             _GOOD_ARGS.replace("tx_time=timed", "tx_time=immediate"),
             _GOOD_ARGS.replace("tx_scale=1.0", "tx_scale=3.55"),
             _GOOD_ARGS.replace("format=cs12", "format=cs16"),
             _GOOD_ARGS + ",mtu=1500",
             _GOOD_ARGS + ",packet=9000",
-            "type=soapy,rate=1083333",
+            "type=soapy,rate=3250000",
             "",
         )
         for text in bad:
@@ -104,7 +117,8 @@ class GsmTests(unittest.TestCase):
         text = path.read_text(encoding="utf-8", errors="replace")
         for needle in ("TACHYON", "tachyon_eth", "ANTSDR E310", "tachyon_timing_offset"):
             self.assertIn(needle, text)
-        self.assertTrue("1083333" in text or "llround" in text)
+        self.assertIn("3250000", text)
+        self.assertIn("RESAMP_TACHYON", text)
 
     def _assert_args_file(self, name):
         path = ROOT / "configs" / name

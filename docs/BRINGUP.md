@@ -9,7 +9,7 @@ is the source of those parameters. If a value is not in that script, stop and
 read it. Do not guess a register.
 
 The session script follows the Tachyon duplex rung: `giggle_gem_mux`, then
-`giggle_gem_bridge`, `STRICT=1`, CS12, rate 1083333.
+`giggle_gem_bridge`, `STRICT=1`, CS12, rate 3250000.
 
 ## 1. Build
 
@@ -105,8 +105,7 @@ E310 GEM/PHY until a physical power cycle. Cap any MTU probe at 2100.
 Set rate, both LOs, bandwidth, and TX gain before `giggle_gem_bridge` loads.
 The writes are in `scripts/e310-session.sh`.
 
-For `tx-sps` 4 and `rx-sps` 4 the rate is exactly 1083333 Hz. Do not ask the
-board for 1083333.333. See `docs/RADIO.md`.
+The AD9361 runs at 3250000 Hz. osmo-trx resamples 3:1 to the GSM 4-sample clock. Do not ask the board for 1083333. See `docs/RADIO.md`.
 
 TX gain defaults to 50 dB attenuation (AD9361 `hardwaregain` `-50` dB, Soapy
 gain `39.75`). A GSM BCCH is continuous. Do not start at 0 dB attenuation.
@@ -120,7 +119,7 @@ Inside the dead-man chain, in order:
 3. Arm RX.
 
 See `scripts/e310-session.sh` for every module parameter. Do not add any.
-The rung is `STRICT=1`, CS12, rate 1083333.
+The rung is `STRICT=1`, CS12, rate 3250000.
 
 `giggle_gem_bridge` cedes GEM transmit. While it is loaded the board cannot
 SSH, ARP, or answer ping. That is the design. Poll the chain's log from the

@@ -6,11 +6,9 @@ Rates, gain, timing, and the settings that do not reach the E310 after the bridg
 
 The AD9361 has one baseband clock for TX and RX. This port runs `tx-sps` 4 and `rx-sps` 4, both directions at the same integer sample rate. It does not use osmo-trx's historical 4/1 mode.
 
-GSM symbol rate is `GSMRATE = 1625000/6` Hz, which is 270833.333… Hz. At 4 samples per symbol the ideal rate is 1083333.333… Hz. The AD9361 `sampling_frequency` attribute is an integer, so the on-air rate is `llround` of that value: 1083333 Hz. That is 1/3 Hz low, about 0.31 ppm slow versus ideal GSM. TX and RX share it. The phone tracks the downlink.
+GSM symbol rate is `GSMRATE = 1625000/6` Hz. At 4 samples per symbol that is 1083333.333… Hz, which is not an integer and sits under the AD9361 FIR edge at 2.083334 MS/s. A plain `sampling_frequency` write is rejected there, and `ad9361_set_bb_rate` is a different filter path from the one this board already runs for LTE. Rounding to 1083333 Hz would also walk the symbol clock by 0.31 ppm against the GSM layer.
 
-osmo-trx must request exactly `1083333.0`, not the unrounded `GSMRATE * 4`. The patch does that with `llround(GSMRATE * tx_sps)`. With `control=none` and `rate=1083333`, SoapyTachyon keeps that rate and rejects any other request. The check is exact equality (`==` on the parsed double), with no tolerance. 1083333 is an integer below 2^53, so `1083333.0` matches the `rate=` value. 1083333.333… does not.
-
-On the E310, `scripts/e310-session.sh` programs this integer with `ad9361_set_bb_rate` (`/root/ad9361_rate`). A direct `sampling_frequency` write is rejected below about 2.083 MS/s, because the converter needs its FIR there. The attribute that results is still an integer. The session accepts a readback within 1 Hz of 1083333. That tolerance is only the session's readback check. It does not loosen the Soapy equality check.
+The radio therefore runs at 3250000 Hz. That is `3 * GSMRATE * 4`, an integer, and it is above the FIR edge, so `ad9361_rate` takes the same plain write LTE uses. osmo-trx opens the device as `RESAMP_TACHYON` and runs its existing polyphase resampler at 3:1 (`RESAMP_TACHYON_OUTRATE/INRATE = 24/8`). The GSM side of that resampler is exactly 1083333.333… Hz. `libad9361`'s clock-chain calculator returns a 1.248 GHz BBPLL and a sample clock of 3250000 with no integer remainder. Soapy still wants the `rate=` argument to match exactly, so the session and `dev-args` both say `rate=3250000`. A readback more than 1 Hz off is logged; the 3:1 ratio would then drift.
 
 The `TACHYON` device type that stops osmo-trx from calling `set_master_clock_rate(26e6)` is in [ARCHITECTURE.md](ARCHITECTURE.md). The patch is `patches/osmo-trx/0001-uhd-soapytachyon.patch`.
 
@@ -35,7 +33,7 @@ Fusby is different. With `driver=tachyon_usb` and `control=none`, the USB gadget
 
 The E310 `dev-args` line in `configs/osmo-trx.cfg` is the same text as `configs/device-args-e310.txt`. It sets the E310 value of each row below (`driver=tachyon_eth`), and also the transport keys on that line (`hostname`, `header_mode=raw_eth`, `iface=enp2s0`, `data_port`, `num_channels=1`, and the TX pacer options). Read the line for the full string.
 
-`configs/device-args-fusby.txt` sets `driver=tachyon_usb`, `control=none`, `format=cs12`, `time_units=ticks`, `rate=1083333`, `tx_time=timed`, `tx_scale=1.0`, `num_channels=1`, and the two SoapyUHD knobs. It does not set `session`, `timestamp_every`, or `tx_pace`. `timestamp_every=400` and `session=external` are the Ethernet session. Under `control=none`, leaving `tx_pace` unset leaves pacing off.
+`configs/device-args-fusby.txt` sets `driver=tachyon_usb`, `control=none`, `format=cs12`, `time_units=ticks`, `rate=3250000`, `tx_time=timed`, `tx_scale=1.0`, `num_channels=1`, and the two SoapyUHD knobs. It does not set `session`, `timestamp_every`, or `tx_pace`. `timestamp_every=400` and `session=external` are the Ethernet session. Under `control=none`, leaving `tx_pace` unset leaves pacing off.
 
 | Argument | Value | Why |
 |---|---|---|
@@ -43,7 +41,7 @@ The E310 `dev-args` line in `configs/osmo-trx.cfg` is the same text as `configs/
 | `driver` | `tachyon_eth` or `tachyon_usb` | Which board SoapyTachyon opens. |
 | `control` | `none` | The E310 session owns RF. See above for fusby. |
 | `session` | `external` | Required with `control=none` on the E310. |
-| `rate` | `1083333` | The integer the AD9361 is already running. |
+| `rate` | `3250000` | Device clock. osmo-trx resamples 3:1 to GSMRATE*4. |
 | `format` | `cs12` | Wire format for this port. Not `cs16`. |
 | `time_units` | `ticks` | Timestamps are sample-clock ticks, not nanoseconds. |
 | `timestamp_every` | `400` | CS12 frame size. See below. |
@@ -89,7 +87,7 @@ On the E310 the session writes 1400000 Hz on TX and RX before the bridge loads. 
 
 ## Group delay
 
-The initial RX/TX group-delay offset is `8.9e-5` seconds. That is the osmo-trx LimeSDR figure for 4 samples per symbol: an external AD936x-class radio at 4/4, not a measurement of this E310. The patch stores `offset * rx_rate` as an integer timestamp. At 1083333 Hz the product is 96.4166… samples, so the stored offset is 96 samples.
+The initial RX/TX group-delay offset is `8.9e-5` seconds. That is the osmo-trx LimeSDR figure for 4 samples per symbol: an external AD936x-class radio at 4/4, not a measurement of this E310. The patch stores `offset * rx_rate` as an integer timestamp at the device rate. At 3250000 Hz the product is 289.25 samples, so the stored offset is 289 samples.
 
 The osmo-trx device argument `tachyon_timing_offset`, in seconds, overrides it when the value is finite and greater than or equal to zero. Any other value is ignored and `8.9e-5` stays. If the offset is wrong by more than a few dozen samples, a handset can still see the downlink and the uplink RACH will miss. Measure it later with a loopback. Do not treat `8.9e-5` as calibrated.
 

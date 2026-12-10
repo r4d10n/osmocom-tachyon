@@ -5,7 +5,7 @@ GSM_SYMBOL_RATE_DEN = 6
 
 _REQUIRED = (
     ("type", "soapy"),
-    ("rate", "1083333"),
+    ("rate", "3250000"),
     ("tx_time", "timed"),
     ("tx_scale", "1.0"),
     ("format", "cs12"),
@@ -22,6 +22,16 @@ def gsm_symbol_rate():
 
 def sample_rate_hz(sps=4):
     return round(sps * GSM_SYMBOL_RATE_NUM / GSM_SYMBOL_RATE_DEN)
+
+
+# AD9361 device rate. 3 * GSMRATE * 4 = 3250000 exactly, above the FIR edge.
+DEVICE_RATE_HZ = 3250000
+RESAMPLE_NUM = 3
+RESAMPLE_DEN = 1
+
+
+def device_rate_hz():
+    return DEVICE_RATE_HZ
 
 
 # Tachyon refuses a 4/1 split because the AD9361 has one clock.

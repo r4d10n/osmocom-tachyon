@@ -17,7 +17,7 @@ Pluto fusby (driver=tachyon_usb).
 
 ## Sample rate
 
-Sample rate is 1083333 Hz, tx-sps 4, rx-sps 4. The patch is `patches/osmo-trx/0001-uhd-soapytachyon.patch` against osmo-trx 1.8.0.
+The AD9361 runs at 3250000 Hz with tx-sps 4 and rx-sps 4. osmo-trx resamples 3:1 onto the GSM symbol clock. The patch is `patches/osmo-trx/0001-uhd-soapytachyon.patch` against osmo-trx 1.8.0.
 
 ## E310 session
 

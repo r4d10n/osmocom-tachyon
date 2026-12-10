@@ -63,8 +63,7 @@ bridge is up. Set the gain over SSH before the bridge loads.
 
 ## Sample rate
 
-For `tx-sps` 4 and `rx-sps` 4 the rate is exactly 1083333 Hz. Do not ask the
-board for 1083333.333. See `docs/RADIO.md`.
+For `tx-sps` 4 and `rx-sps` 4 the AD9361 rate is 3250000 Hz. osmo-trx resamples 3:1. Do not ask the board for 1083333. See `docs/RADIO.md`.
 
 ## Transmit
 

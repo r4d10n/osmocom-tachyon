@@ -14,7 +14,7 @@ DEF_UL=$((1710200000 + 200000 * (ARFCN - 512)))
 DEF_DL=$((DEF_UL + 95000000))
 DL_HZ=${DL_HZ:-$DEF_DL}
 UL_HZ=${UL_HZ:-$DEF_UL}
-RATE=1083333
+RATE=3250000
 SESSION_S=${SESSION_S:-7200}
 # fusby_hold_session.sh: up <rate_hz> <lo_hz> <backstop_s> [frames_per_xfer]
 # The 5th argument is the daemon's FUSBY_FRAMES_PER_XFER. The host driver must use the same.

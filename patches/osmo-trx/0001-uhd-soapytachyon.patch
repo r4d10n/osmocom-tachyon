@@ -1,13 +1,18 @@
---- a/Transceiver52M/device/uhd/UHDDevice.h
-+++ b/Transceiver52M/device/uhd/UHDDevice.h
-@@ -55,6 +55,7 @@
- 	X3XX,
- 	UMTRX,
- 	LIMESDR,
-+	TACHYON,
- };
+diff --git a/Transceiver52M/device/common/radioDevice.h b/Transceiver52M/device/common/radioDevice.h
+index 4ed2883..e071f82 100644
+--- a/Transceiver52M/device/common/radioDevice.h
++++ b/Transceiver52M/device/common/radioDevice.h
+@@ -49,6 +49,8 @@ class RadioDevice {
+     RESAMP_64M,
+     RESAMP_100M,
+     MULTI_ARFCN,
++    /* AD9361 at 3.25 MS/s, resampled 3:1 down to GSMRATE*4. */
++    RESAMP_TACHYON,
+   };
  
- struct dev_band_desc {
+   static RadioDevice *make(InterfaceType type, const struct trx_cfg *cfg);
+diff --git a/Transceiver52M/device/uhd/UHDDevice.cpp b/Transceiver52M/device/uhd/UHDDevice.cpp
+index 85e9e38..edd092d 100644
 --- a/Transceiver52M/device/uhd/UHDDevice.cpp
 +++ b/Transceiver52M/device/uhd/UHDDevice.cpp
 @@ -24,6 +24,7 @@
@@ -18,7 +23,7 @@
  #include "radioDevice.h"
  #include "UHDDevice.h"
  #include "Threads.h"
-@@ -114,6 +115,7 @@
+@@ -114,6 +115,7 @@ static const dev_map_t dev_param_map {
  	{ std::make_tuple(UMTRX, 4, 1), { 2, 0.0,  GSMRATE, 7.3846e-5,  "UmTRX 4/1 Tx/Rx SPS"} },
  	{ std::make_tuple(UMTRX, 4, 4), { 2, 0.0,  GSMRATE, 5.1503e-5,  "UmTRX 4 SPS"        } },
  	{ std::make_tuple(LIMESDR, 4, 4), { 1, GSMRATE*32, GSMRATE, 8.9e-5, "LimeSDR 4 SPS"  } },
@@ -26,7 +31,7 @@
  	{ std::make_tuple(B2XX_MCBTS, 4, 4), { 1, 51.2e6, MCBTS_SPACING*4, B2XX_TIMING_MCBTS, "B200/B210 4 SPS Multi-ARFCN" } },
  };
  
-@@ -126,6 +128,11 @@
+@@ -126,6 +128,11 @@ static const power_map_t dev_band_nom_power_param_map {
  	{ std::make_tuple(B210, GSM_BAND_900),	{ 89.75, 13.3, -7.5  } },
  	{ std::make_tuple(B210, GSM_BAND_1800),	{ 89.75, 7.5,  -11.0 } },
  	{ std::make_tuple(B210, GSM_BAND_1900),	{ 89.75, 7.7,  -11.0 } },
@@ -38,7 +43,7 @@
  };
  
  void *async_event_loop(uhd_device *dev)
-@@ -272,19 +279,54 @@
+@@ -272,19 +279,59 @@ void uhd_device::init_gains()
  
  void uhd_device::set_rates()
  {
@@ -55,7 +60,10 @@
 -	tx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * tx_sps : desc.rate;
 -	rx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * rx_sps : desc.rate;
 +	if (dev_type == TACHYON) {
-+		const double req_rate = static_cast<double>(std::llround(desc.rate * tx_sps));
++		/* 3 * GSMRATE * 4 = 3250000 exactly, so a 3:1 resampler
++		 * lands on the GSM symbol clock. 1083333 is below the
++		 * AD9361 FIR edge and is not an integer sample of that clock. */
++		const double req_rate = 3250000.0;
 +		usrp_dev->set_tx_rate(req_rate);
 +		usrp_dev->set_rx_rate(req_rate);
 +		tx_rate = usrp_dev->get_tx_rate();
@@ -63,20 +71,22 @@
 +		LOGC(DDEV, INFO) << "Tachyon rate requested " << req_rate
 +				 << " Hz, actual TX " << tx_rate
 +				 << " Hz, RX " << rx_rate << " Hz";
++		if (std::fabs(tx_rate - req_rate) > 1.0 || std::fabs(rx_rate - req_rate) > 1.0)
++			LOGC(DDEV, ALERT) << "Tachyon rate is not 3250000 Hz; the 3:1 resampler will drift";
 +	} else {
 +		tx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * tx_sps : desc.rate;
 +		rx_rate = (dev_type != B2XX_MCBTS) ? desc.rate * rx_sps : desc.rate;
- 
--	usrp_dev->set_tx_rate(tx_rate);
--	usrp_dev->set_rx_rate(rx_rate);
--	tx_rate = usrp_dev->get_tx_rate();
--	rx_rate = usrp_dev->get_rx_rate();
++
 +		usrp_dev->set_tx_rate(tx_rate);
 +		usrp_dev->set_rx_rate(rx_rate);
 +		tx_rate = usrp_dev->get_tx_rate();
 +		rx_rate = usrp_dev->get_rx_rate();
 +	}
-+
+ 
+-	usrp_dev->set_tx_rate(tx_rate);
+-	usrp_dev->set_rx_rate(rx_rate);
+-	tx_rate = usrp_dev->get_tx_rate();
+-	rx_rate = usrp_dev->get_rx_rate();
 +	double offset = desc.offset;
 +	if (dev_type == TACHYON && cfg->dev_args && cfg->dev_args[0] != '\0') {
 +		uhd::device_addr_t args(cfg->dev_args);
@@ -100,7 +110,7 @@
  	LOGC(DDEV, INFO) << "Rates configured for " << desc.desc_str;
  }
  
-@@ -411,13 +453,18 @@
+@@ -411,13 +458,18 @@ bool uhd_device::parse_dev_type()
  		{ "B210",     { B210,    TX_WINDOW_USRP1 } },
  		{ "E100",     { E1XX,    TX_WINDOW_FIXED } },
  		{ "E110",     { E1XX,    TX_WINDOW_FIXED } },
@@ -119,7 +129,7 @@
  	};
  
  	// Compare UHD motherboard and device strings */
-@@ -464,7 +511,9 @@
+@@ -464,7 +516,9 @@ void uhd_device::set_channels(bool swap)
  		dev_type = B2XX_MCBTS;
  	}
  
@@ -130,7 +140,7 @@
  		throw std::invalid_argument("Device does not support number of requested channels");
  
  	std::string subdev_string;
-@@ -614,6 +663,22 @@
+@@ -614,6 +668,22 @@ int uhd_device::open()
  	tx_stream = usrp_dev->get_tx_stream(stream_args);
  	rx_stream = usrp_dev->get_rx_stream(stream_args);
  
@@ -153,11 +163,64 @@
  	/* Number of samples per over-the-wire packet */
  	tx_spp = tx_stream->get_max_num_samps();
  	rx_spp = rx_stream->get_max_num_samps();
-@@ -674,6 +739,7 @@
- 	case E1XX:
- 	case E3XX:
- 	case LIMESDR:
-+	case TACHYON:
- 	default:
+@@ -678,6 +748,9 @@ int uhd_device::open()
  		break;
  	}
+ 
++	if (dev_type == TACHYON)
++		return RESAMP_TACHYON;
++
+ 	return NORMAL;
+ }
+ 
+diff --git a/Transceiver52M/device/uhd/UHDDevice.h b/Transceiver52M/device/uhd/UHDDevice.h
+index f5e5232..19097c5 100644
+--- a/Transceiver52M/device/uhd/UHDDevice.h
++++ b/Transceiver52M/device/uhd/UHDDevice.h
+@@ -55,6 +55,7 @@ enum uhd_dev_type {
+ 	X3XX,
+ 	UMTRX,
+ 	LIMESDR,
++	TACHYON,
+ };
+ 
+ struct dev_band_desc {
+diff --git a/Transceiver52M/osmo-trx.cpp b/Transceiver52M/osmo-trx.cpp
+index fbc1492..cc67e4a 100644
+--- a/Transceiver52M/osmo-trx.cpp
++++ b/Transceiver52M/osmo-trx.cpp
+@@ -118,6 +118,7 @@ RadioInterface *makeRadioInterface(struct trx_ctx *trx,
+ 		break;
+ 	case RadioDevice::RESAMP_64M:
+ 	case RadioDevice::RESAMP_100M:
++	case RadioDevice::RESAMP_TACHYON:
+ 		radio = new rif_va_wrapper<RadioInterfaceResamp>(trx->cfg.use_va, usrp, trx->cfg.tx_sps,
+ 								 trx->cfg.rx_sps);
+ 		break;
+diff --git a/Transceiver52M/radioInterfaceResamp.cpp b/Transceiver52M/radioInterfaceResamp.cpp
+index 869acd0..95eaef8 100644
+--- a/Transceiver52M/radioInterfaceResamp.cpp
++++ b/Transceiver52M/radioInterfaceResamp.cpp
+@@ -40,6 +40,11 @@ extern "C" {
+ #define RESAMP_100M_INRATE			52
+ #define RESAMP_100M_OUTRATE			75
+ 
++/* 3.25 MS/s device clock to GSMRATE*4. 24/8 = 3, and the chunk
++ * multiplier below keeps the blocks larger than one symbol. */
++#define RESAMP_TACHYON_INRATE			8
++#define RESAMP_TACHYON_OUTRATE			24
++
+ /* Universal resampling parameters */
+ #define NUMCHUNKS				24
+ 
+@@ -107,6 +112,10 @@ bool RadioInterfaceResamp::init(int type)
+ 		resamp_inrate = RESAMP_100M_INRATE;
+ 		resamp_outrate = RESAMP_100M_OUTRATE;
+ 		break;
++	case RadioDevice::RESAMP_TACHYON:
++		resamp_inrate = RESAMP_TACHYON_INRATE;
++		resamp_outrate = RESAMP_TACHYON_OUTRATE;
++		break;
+ 	case RadioDevice::NORMAL:
+ 	default:
+ 		LOG(ALERT) << "Invalid device configuration";

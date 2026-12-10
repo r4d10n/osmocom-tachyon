@@ -15,7 +15,7 @@ DEF_UL=$((1710200000 + 200000 * (ARFCN - 512)))
 DEF_DL=$((DEF_UL + 95000000))
 DL_HZ=${DL_HZ:-$DEF_DL}
 UL_HZ=${UL_HZ:-$DEF_UL}
-RATE=1083333
+RATE=3250000
 RF_BW=1400000
 TX_ATTEN_DB=${TX_ATTEN_DB:-50}
 RX_GAIN=${RX_GAIN:-40}
@@ -95,8 +95,9 @@ PUSH_FILES=(
     "$TL/ad9361_rate"
 )
 
-# Remote sh. ad9361_rate (libad9361 ad9361_set_bb_rate) is required under ~2.083 MS/s;
-# a plain iio_attr sampling_frequency write is rejected (board_duplex_rung.sh, ad9361_rate.c).
+# Remote sh. 3250000 is above the AD9361 FIR edge, so ad9361_rate writes
+# sampling_frequency directly (ad9361_rate.c). A rate under ~2.083 MS/s would
+# need libad9361's FIR design instead, which this session does not use.
 RF_SH='set -eu
 RATE=$1; RFBW=$2; DL=$3; UL=$4; TXG=$5; RXG=$6
 case "$TXG" in

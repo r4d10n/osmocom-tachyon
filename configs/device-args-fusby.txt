@@ -1,1 +1,1 @@
-type=soapy,driver=tachyon_usb,control=none,format=cs12,time_units=ticks,rate=1083333,tx_time=timed,tx_scale=1.0,num_channels=1,frame_samps=800,frames_per_xfer=1,usb_rx_xfers=32,usb_tx_xfers=16,eob_deactivate=0,synth_burst_ack=1
+type=soapy,driver=tachyon_usb,control=none,format=cs12,time_units=ticks,rate=3250000,tx_time=timed,tx_scale=1.0,num_channels=1,frame_samps=800,frames_per_xfer=1,usb_rx_xfers=32,usb_tx_xfers=16,eob_deactivate=0,synth_burst_ack=1
