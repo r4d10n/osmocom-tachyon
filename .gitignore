@@ -5,3 +5,4 @@ logs/
 run/
 __pycache__/
 .cache/
+docs/.grok-write-*.tmp
