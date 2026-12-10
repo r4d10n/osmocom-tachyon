@@ -26,7 +26,7 @@ SoapyUHD publishes Soapy `getDriverKey()` as the UHD device `/name` and `getHard
 | ANTSDR E310 | `tachyon_eth` | `ANTSDR E310` | Zynq-7020, AD9361 | Gigabit Ethernet. Board `192.168.8.10`. Host data NIC `enp2s0` at `192.168.8.1`. Fast path is the giggle gateware. |
 | Pluto fusby | `tachyon_usb` | `Fusby` | AD9363 | USB gadget. Optional second target of the same osmo-trx device type. |
 
-The E310 boot mode in `uEnv.txt` may be `1r1t` or `2r2t`. This port is one channel. Do not configure a second TRX. The sample-rate and channel rules are in [RADIO.md](RADIO.md).
+The E310 boot mode in `uEnv.txt` may be `1r1t` or `2r2t`. This port is one channel. Do not configure a second TRX. The AD9361 runs at 3.25 MS/s and osmo-trx resamples 3:1 to the GSM clock. The rate rules are in [RADIO.md](RADIO.md).
 
 ## Why osmo-trx is patched
 
