@@ -144,12 +144,11 @@ apply_trx_patch() {
 		echo "error: patch not applied: ${PATCH} is missing" >&2
 		exit 1
 	fi
-	if patch --dry-run --batch -R -p1 -d "${dir}" -i "${PATCH}" >/dev/null 2>&1; then
+	# GNU patch -R exits 0 on an unapplied patch: it prints
+	# "Unreversed patch detected! Ignoring -R" and dry-runs forward.
+	# The device enum in the header is the real check.
+	if grep -q $'\tTACHYON,' "${dir}/Transceiver52M/device/uhd/UHDDevice.h"; then
 		echo "osmo-trx patch already applied"
-		return 0
-	fi
-	if [[ -f "${marker}" ]]; then
-		echo "osmo-trx patch already applied (marker)"
 		return 0
 	fi
 	if is_dirty "${dir}"; then
